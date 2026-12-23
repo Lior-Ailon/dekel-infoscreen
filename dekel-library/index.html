@@ -897,11 +897,13 @@ async function drawCollage(canvas, items, layout){
     const x=G+c*(cw+G), y=G+r*(ch+G);
     try{
       const im=await loadImg(items[i].url);
-      const s=Math.max(cw/im.width, ch/im.height);
+      // contain: התמונה מוצגת במלואה ולא נחתכת
+      const s=Math.min(cw/im.width, ch/im.height);
       const dw=im.width*s, dh=im.height*s;
       ctx.save();
       ctx.beginPath();
       if(ctx.roundRect) ctx.roundRect(x,y,cw,ch,14); else ctx.rect(x,y,cw,ch);
+      ctx.fillStyle='#f1f5f9'; ctx.fill();
       ctx.clip();
       ctx.drawImage(im, x+(cw-dw)/2, y+(ch-dh)/2, dw, dh);
       ctx.restore();
