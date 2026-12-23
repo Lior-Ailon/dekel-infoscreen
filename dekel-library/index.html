@@ -541,7 +541,7 @@ function pgHub(){
   ];
   if(isDemo){
     const base=location.origin + location.pathname.replace(/index\.html$/,'');
-    $('main').innerHTML = consoleBanner()+`
+    if(S.page==='hub') $('main').innerHTML= consoleBanner()+`
       <div class="portal">
         <div class="portal-head">
           <div class="kick">סביבת הדמו</div>
@@ -571,7 +571,7 @@ function pgHub(){
       </div>`;
     return;
   }
-  $('main').innerHTML = consoleBanner()+`
+  if(S.page==='hub') $('main').innerHTML= consoleBanner()+`
     <div class="portal">
       <div class="portal-head">
         <div class="kick">הסביבה שלי</div>
@@ -636,7 +636,7 @@ function pgManage(){
   ];
   const tabs = allTabs;
   if(isDemoUser && !tabs.find(t=>t[0]===S.tab)) S.tab='newlib';
-  $('main').innerHTML = `
+  if(S.page==='manage') $('main').innerHTML= `
     <button class="back" onclick="go('${isAdmin()?'libs':'hub'}')">→ חזרה</button>
     <h2 class="ptitle">ניהול · ${esc(lib.name||'')}</h2>
     <div class="psub">כל שינוי כאן מופיע על מסך הטלוויזיה תוך דקה</div>
@@ -654,7 +654,7 @@ function renderTab(){
 /* ---------- חדש בספרייה ---------- */
 async function tabNewLib(){
   const rows = await loadSection('new_in_library');
-  $('tabBody').innerHTML = `
+  if(S.page==='manage'&&S.tab==='newlib') $('tabBody').innerHTML= `
     <div class="card">
       <div class="card-h"><h3>חדש בספרייה</h3><button class="btn-add" onclick="formSection('new_in_library')">+ פריט חדש</button></div>
       <p style="color:var(--ink-soft);font-size:.9rem;margin-bottom:14px">מופיע בצד שמאל של מסך התצוגה</p>
@@ -667,7 +667,7 @@ async function tabNewLib(){
 /* ---------- חדשות טובות ---------- */
 async function tabNews(){
   const rows = await loadSection('positive_news');
-  $('tabBody').innerHTML = `
+  if(S.page==='manage'&&S.tab==='news') $('tabBody').innerHTML= `
     <div class="card">
       <div class="card-h"><h3>חדשות טובות</h3><button class="btn-add" onclick="formSection('positive_news')">+ פריט חדש</button></div>
       <p style="color:var(--ink-soft);font-size:.9rem;margin-bottom:14px">מופיע בפס התחתון של מסך התצוגה</p>
@@ -680,7 +680,7 @@ async function tabNews(){
 /* ---------- תמונות וסרטונים ---------- */
 async function tabPhotos(){
   const rows = await loadSection('photos');
-  $('tabBody').innerHTML = `
+  if(S.page==='manage'&&S.tab==='photos') $('tabBody').innerHTML= `
     <div class="card">
       <div class="card-h"><h3>תמונות וסרטונים</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-add" onclick="formCollage()" style="background:#7c3aed">🖼 קולאז'</button><button class="btn-add" onclick="formPhoto()">+ תמונה/סרטון חדש</button></div></div>
       <p style="color:var(--ink-soft);font-size:.9rem;margin-bottom:14px">מופיע בקרוסלה המרכזית של מסך התצוגה</p>
@@ -1204,7 +1204,7 @@ const EV_STATUS={upcoming:'קרוב',ongoing:'מתקיים',completed:'הסתי�
 async function tabEvents(){
   const res = await api('event','list',{},null,currentLibId());
   const rows = res.success? res.data : [];
-  $('tabBody').innerHTML = `
+  if(S.page==='manage'&&S.tab==='events') $('tabBody').innerHTML= `
     <div class="card">
       <div class="card-h"><h3>אירועים</h3><button class="btn-add" onclick="formEvent()">+ אירוע חדש</button></div>
       ${rows.length? `<table><thead><tr><th>כותרת</th><th>תאריך</th><th>שעה</th><th>סוג</th><th>סטטוס</th><th></th></tr></thead><tbody>
@@ -1259,7 +1259,7 @@ async function tabBooks(){
   const [res,lib] = await Promise.all([api('content','list',{},null,currentLibId()), loadLib()]);
   const feat = (lib.display_settings&&lib.display_settings.featured)||[];
   const rows = res.success? res.data : [];
-  $('tabBody').innerHTML = `
+  if(S.page==='manage'&&S.tab==='books') $('tabBody').innerHTML= `
     <div class="card">
       <div class="card-h"><h3>קטלוג</h3><button class="btn-add" onclick="formBook()">+ פריט חדש</button></div>
       <p style="color:var(--ink-soft);font-size:.9rem;margin-bottom:14px">
@@ -1321,7 +1321,7 @@ async function toggleFeat(bookId){
 async function tabMsg(){
   const lib = await loadLib();
   const ds = lib.display_settings||{};
-  $('tabBody').innerHTML = `
+  if(S.page==='manage'&&S.tab==='msg') $('tabBody').innerHTML= `
     <div class="card">
       <div class="card-h"><h3>הודעה מרכזית</h3></div>
       <div class="fg"><label>הודעה שתופיע בכרטיס "הודעה מהספרייה"</label>
@@ -1369,7 +1369,7 @@ async function tabSchedule(){
   const lib = await loadLib();
   const ds = lib.display_settings||{};
   let sched = Array.isArray(ds.schedule) && ds.schedule.length===7 ? ds.schedule : DEFAULT_SCHEDULE;
-  $('tabBody').innerHTML = `
+  if(S.page==='manage'&&S.tab==='schedule') $('tabBody').innerHTML= `
     <div class="card">
       <div class="card-h"><h3>לוח שבועי</h3><button class="btn-add" onclick="saveSchedule()">שמור לוח</button></div>
       <p style="color:var(--ink-soft);font-size:.9rem;margin-bottom:14px">מה שמופיע ב"פעילות היום" וב"לוח השבוע" במסך התצוגה. יום בלי פעילויות יוצג כסגור.</p>
@@ -1423,7 +1423,7 @@ async function tabSettings(){
   const lib = await loadLib();
   const ds = lib.display_settings||{};
   const hours = ds.hours || DEFAULT_HOURS;
-  $('tabBody').innerHTML = `
+  if(S.page==='manage'&&S.tab==='settings') $('tabBody').innerHTML= `
     <div class="card">
       <div class="card-h"><h3>שעות פתיחה</h3></div>
       ${hours.map((h,i)=>`<div class="hours-edit">
@@ -1492,7 +1492,7 @@ async function pgDash(){
   const [libRes,usrRes] = await Promise.all([api('library','list'),api('user','list')]);
   const libs=libRes.success?libRes.data:[], usrs=usrRes.success?usrRes.data:[];
   const active = libs.filter(l=>l.status==='active').length;
-  $('main').innerHTML=consoleBanner()+`
+  if(S.page==='dash') $('main').innerHTML=consoleBanner()+`
     <h2 class="ptitle">שלום ${esc(S.user.display_name||'')}</h2>
     <div class="psub">תמונת מצב של כל הלקוחות במערכת</div>
     <div class="stats">
@@ -1513,7 +1513,6 @@ async function pgDash(){
 function stat(i,bg,v,l){ return `<div class="stat"><div class="i" style="background:${bg}">${i}</div><div class="v">${v}</div><div class="l">${l}</div></div>`; }
 
 async function enterLib(id){
-  if(id===SENIOR_CLUB_ID){ location.href = SENIOR_MANAGER_PAGE + '?t=' + encodeURIComponent(S.token||''); return; }
   const r = await api('library','list');
   if(r.success){ S.ctxLib = r.data.find(l=>l.id===id)||null; _libCache=null; }
   S.tab='newlib'; go('manage');
@@ -1525,7 +1524,7 @@ async function enterLib(id){
 async function pgLibs(){
   const [libRes,usrRes]=await Promise.all([api('library','list'),api('user','list')]);
   const libs=libRes.success?libRes.data:[], usrs=usrRes.success?usrRes.data:[];
-  $('main').innerHTML=`
+  if(S.page==='libs') $('main').innerHTML=`
     <h2 class="ptitle">ספריות ולקוחות</h2>
     <div class="psub">כל שורה כאן היא סביבה נפרדת: תוכן משלה, משתמשים משלה ומסך משלה</div>
     <div class="card">
@@ -1590,7 +1589,7 @@ async function pgUsers(){
   const [usrRes,libRes]=await Promise.all([api('user','list'),api('library','list')]);
   const usrs=usrRes.success?usrRes.data:[], libs=libRes.success?libRes.data:[];
   const libName=id=>{const l=libs.find(x=>x.id===id);return l?l.name:'-'};
-  $('main').innerHTML=`
+  if(S.page==='users') $('main').innerHTML=`
     <h2 class="ptitle">משתמשים</h2>
     <div class="psub">כל משתמש משויך לעסק אחד - ורואה רק אותו</div>
     <div class="card">
@@ -1670,7 +1669,7 @@ async function delUser(id){
 async function pgScreens(){
   const r=await api('library','list');
   const libs=r.success?r.data:[];
-  $('main').innerHTML=`
+  if(S.page==='screens') $('main').innerHTML=`
     <h2 class="ptitle">מסכי תצוגה</h2>
     <div class="psub">הקישור של כל לקוח - להעביר למחשב שמחובר לטלוויזיה</div>
     ${libs.map(l=>{
