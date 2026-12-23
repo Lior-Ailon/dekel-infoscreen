@@ -58,7 +58,7 @@ main{flex:1;display:flex;gap:var(--gap);min-height:0;overflow:hidden}
 .p-today > h2{background:linear-gradient(135deg,var(--green),#215c3a)}
 .p-week{flex:.97}
 .p-week > h2{background:linear-gradient(135deg,var(--blue),#123f5e)}
-.p-news{flex:.95}
+.p-news{flex:1 !important;flex:.95}
 .p-news > h2{background:linear-gradient(135deg,var(--forest-light),var(--forest))}
 
 
@@ -136,7 +136,7 @@ main{flex:1;display:flex;gap:var(--gap);min-height:0;overflow:hidden}
 @media(max-width:900px){
   main{flex-direction:column}
   .p-today{flex:1.1}
-  .p-week,.p-news{flex:1}
+  .p-week,.p-news{flex:1 !important;flex:1}
   .clockbox{width:clamp(96px,22vw,190px)}
   .brandbox{display:none}
   .bottombar{flex-wrap:wrap;height:auto}
@@ -172,16 +172,6 @@ main{flex:1;display:flex;gap:var(--gap);min-height:0;overflow:hidden}
     </section>
 
     <div class="textcol">
-      <section class="panel p-today">
-        <h2 id="todayTitle">פעילות היום</h2>
-        <div class="rows" id="todayList"></div>
-      </section>
-
-      <section class="panel p-week">
-        <h2>לוח השבוע</h2>
-        <div class="week" id="weekList"></div>
-      </section>
-
       <section class="panel p-news">
         <h2>הודעות וברכות</h2>
         <div class="newsbody"><div id="newsScroll"></div></div>
@@ -266,7 +256,7 @@ function updateClock(){
   document.getElementById('clock').textContent = pad(now.getHours())+':'+pad(now.getMinutes());
   var hd = hebrewDate(now);
   document.getElementById('cdate').textContent = 'יום '+DAYS[now.getDay()]+', '+now.getDate()+' ב'+MONTHS[now.getMonth()]+' '+(hd?('· '+hd):'');
-  document.getElementById('todayTitle').textContent = 'פעילות היום — יום '+DAYS[now.getDay()];
+  var _tt=document.getElementById('todayTitle'); if(_tt) _tt.textContent = 'פעילות היום — יום '+DAYS[now.getDay()];
   markToday();
 }
 updateClock();
@@ -283,6 +273,7 @@ function renderToday(){
   TODAY_CACHE = day.acts.slice();
   var nowMin = now.getHours()*60 + now.getMinutes();
   var list=document.getElementById('todayList');
+  if(!list) return;
   var nextAssigned=false;
   var html = TODAY_CACHE.map(function(a,i){
     var m = minutesOf(a.t);
@@ -328,7 +319,8 @@ function markToday(){
 
 function renderWeek(){
   var today=(new Date()).getDay();
-  document.getElementById('weekList').innerHTML = WEEK.map(function(d,i){
+  var _wl=document.getElementById('weekList'); if(!_wl) return;
+  _wl.innerHTML = WEEK.map(function(d,i){
     var closed = d.acts.length===1 && d.acts[0].t==='—';
     var n = Math.max(1, d.acts.length);
     var lines = d.acts.map(function(a){
