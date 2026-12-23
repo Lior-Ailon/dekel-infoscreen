@@ -820,99 +820,126 @@ async function toggleShown(id, show){
 }
 
 /* ---------- טופס תמונה/סרטון ---------- */
-/* ==================== קולאז' תמונות ==================== */
+/* ==================== קולאז' תמונות (פריסה חכמה, בלי שוליים לבנים) ==================== */
 let _clTmp = [];
-async function formCollage(){
-  const rows = await loadSection('photos');
-  const imgs = (rows||[]).filter(r => r.image_url && !/\.(mp4|webm|mov|avi|mkv)$/i.test(r.image_url));
-  _clTmp = [];
-  showModal(`
-    <h2>יצירת קולאז'</h2>
-    <p style="color:var(--ink-soft);font-size:.9rem;margin-bottom:14px">בחרו 2 עד 6 תמונות, והן יהפכו לתמונה אחת שתוצג במסך.</p>
-    <div class="fg"><label>כותרת לקולאז' (מופיעה מתחת לתמונה)</label><input id="cl_title" placeholder="קולאז' פעילויות השבוע"></div>
-    <div class="fg"><label>פריסה</label>
-      <select id="cl_layout" onchange="renderCollagePreview()" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px">
-        <option value="auto">אוטומטי לפי מספר התמונות</option>
-        <option value="2">2 זו לצד זו</option>
-        <option value="3">3 זו לצד זו</option>
-        <option value="4">2 על 2</option>
-      </select>
-    </div>
-    <div class="fg"><label>בחירה מהמאגר</label>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;max-height:260px;overflow:auto;padding:4px;background:#f8fafc;border-radius:8px">
-        ${imgs.length? imgs.map((r,i)=>`<label style="position:relative;cursor:pointer;display:block">
-          <input type="checkbox" class="cl-pick" value="${esc(r.image_url)}" onchange="renderCollagePreview()" style="position:absolute;top:6px;right:6px;z-index:2;width:20px;height:20px;cursor:pointer">
-          <img src="${esc(r.image_url)}" style="width:100%;height:80px;object-fit:cover;border-radius:8px;display:block;border:2px solid #e2e8f0">
-        </label>`).join('') : '<div style="padding:20px;color:#94a3b8;font-size:.9rem">אין תמונות במאגר עדיין</div>'}
-      </div>
-    </div>
-    <div class="fg"><label>או העלאת תמונות חדשות</label>
-      <input type="file" id="cl_files" accept="image/*" multiple onchange="clFilesChanged(this)" style="width:100%;padding:8px;border:2px dashed var(--teal,#0d9488);border-radius:8px;font-size:14px;cursor:pointer;background:#f8fafc">
-    </div>
-    <div class="fg"><label>תצוגה מקדימה</label>
-      <div id="cl_preview" style="background:#f1f5f9;border-radius:10px;padding:10px;min-height:110px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:.9rem">בחרו תמונות</div>
-    </div>
-    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px">
-      <button onclick="closeModal()" style="padding:10px 20px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">ביטול</button>
-      <button onclick="saveCollage()" id="cl_save" style="padding:10px 20px;border-radius:8px;border:0;background:var(--teal,#0d9488);color:#fff;font-weight:700;cursor:pointer">צור ושמור קולאז'</button>
-    </div>
-  `);
-  renderCollagePreview();
-}
-function clFilesChanged(inp){
-  _clTmp = Array.from(inp.files||[]).map(f=>({file:f, url:URL.createObjectURL(f)}));
-  renderCollagePreview();
-}
-function clSelected(){
-  const fromList = Array.from(document.querySelectorAll('.cl-pick:checked')).map(c=>({url:c.value}));
-  return fromList.concat(_clTmp).slice(0,6);
-}
+
 function clLayoutFor(n, forced){
-  if(forced && forced!=='auto'){ const f=parseInt(forced); return {cols:f===2?2:(f===3?3:2), rows:f===4?2:1}; }
-  if(n<=1) return {cols:1,rows:1};
-  if(n===2) return {cols:2,rows:1};
-  if(n===3) return {cols:3,rows:1};
-  if(n===4) return {cols:2,rows:2};
-  return {cols:3,rows:2};
+  // מחזיר מספר שורות מועדף; 'auto' => null
+  if(!forced || forced==='auto') return null;
+  return parseInt(forced,10)||null;
 }
+
 function loadImg(src){
   return new Promise((res,rej)=>{
-    const im = new Image();
-    im.crossOrigin = 'anonymous';
-    im.onload = ()=>res(im);
-    im.onerror = ()=>rej(new Error('load fail'));
-    im.src = src;
+    const im=new Image();
+    im.crossOrigin='anonymous';
+    im.onload=()=>res(im);
+    im.onerror=()=>rej(new Error('load fail'));
+    im.src=src;
   });
 }
-async function drawCollage(canvas, items, layout){
-  const W=1600, H=1000, G=12;
+
+/* פריסת justified: כל שורה ממלאת את הרוחב, התמונות נשמרות ביחס המקורי */
+function computeJustified(aspects, W, H, G, forceRows){
+  const n=aspects.length;
+  const rowOptions = forceRows ? [forceRows] : [1,2,3,4].filter(r=>r<=n);
+  let best=null;
+  for(const R of rowOptions){
+    const per=Math.ceil(n/R);
+    const groups=[];
+    for(let i=0;i<n;i+=per) groups.push(aspects.slice(i,i+per));
+    const nr=groups.length;
+    const availH = H - G*(nr+1);
+    if(availH<=0) continue;
+    const hs = groups.map(g=>{
+      const gw = W - G*(g.length+1);
+      const sumAsp = g.reduce((a,b)=>a+b,0);
+      return gw/sumAsp;
+    });
+    const sumH = hs.reduce((a,b)=>a+b,0);
+    const scale = availH/sumH;
+    // ציון: עיוות + חוסר איזון בין השורות
+    const distortion = Math.abs(Math.log(scale));
+    const balance = Math.max(...hs)/Math.min(...hs);
+    const score = distortion*2 + Math.abs(balance-1)*0.35;
+    if(!best || score<best.score) best={groups,hs,scale,score};
+  }
+  return best;
+}
+
+async function drawCollage(canvas, items, forcedRows){
+  const W=1600, H=1000, G=8;
   canvas.width=W; canvas.height=H;
   const ctx=canvas.getContext('2d');
-  ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,W,H);
-  const {cols,rows}=layout;
-  const cw=(W-G*(cols+1))/cols, ch=(H-G*(rows+1))/rows;
-  for(let i=0;i<items.length;i++){
-    const c=i%cols, r=Math.floor(i/cols);
-    if(r>=rows) break;
-    const x=G+c*(cw+G), y=G+r*(ch+G);
-    try{
-      const im=await loadImg(items[i].url);
-      // contain: התמונה מוצגת במלואה ולא נחתכת
-      const s=Math.min(cw/im.width, ch/im.height);
-      const dw=im.width*s, dh=im.height*s;
+
+  const imgs=[];
+  for(const it of items){
+    try{ imgs.push(await loadImg(it.url)); }catch(e){}
+  }
+  if(!imgs.length) return canvas;
+
+  /* ---- רקע: התמונות עצמן מטושטשות וכהות, אפס לבן ---- */
+  ctx.save();
+  if(ctx.filter!==undefined) ctx.filter='blur(34px) brightness(0.48) saturate(1.25)';
+  const base=imgs[0];
+  const cs=Math.max(W/base.width, H/base.height)*1.18;
+  const bw=base.width*cs, bh=base.height*cs;
+  ctx.drawImage(base,(W-bw)/2,(H-bh)/2,bw,bh);
+  // השלמת שטחים ריקים בתמונות נוספות
+  for(let k=1;k<Math.min(imgs.length,4);k++){
+    const im=imgs[k];
+    const qs=Math.max(W/im.width,H/im.height)*0.9;
+    ctx.globalAlpha=0.55;
+    ctx.drawImage(im,(W-im.width*qs)/2,(H-im.height*qs)/2,im.width*qs,im.height*qs);
+    ctx.globalAlpha=1;
+  }
+  ctx.restore();
+  // הצללה עדינה לקונטרסט
+  const vg=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*0.25,W/2,H/2,Math.max(W,H)*0.75);
+  vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,0.42)');
+  ctx.fillStyle=vg; ctx.fillRect(0,0,W,H);
+
+  /* ---- פריסת התמונות ---- */
+  const aspects=imgs.map(im=>im.width/im.height);
+  const plan=computeJustified(aspects, W, H, G, forcedRows);
+  if(!plan) return canvas;
+  const scale=Math.min(1.55, Math.max(0.55, plan.scale));
+
+  // חשב גובה כולל ומרכז אנכית
+  const totalH = plan.hs.reduce((a,b)=>a+b,0)*scale + G*(plan.groups.length+1);
+  let y = Math.max(G,(H-totalH)/2 + G);
+
+  let idx=0;
+  for(let r=0;r<plan.groups.length;r++){
+    const g=plan.groups[r];
+    const rh=plan.hs[r]*scale;
+    const sumAsp=g.reduce((a,b)=>a+b,0);
+    const usedW = sumAsp*rh + G*(g.length-1);
+    let x = (W-usedW)/2;
+    for(let c=0;c<g.length;c++){
+      const im=imgs[idx++];
+      if(!im) break;
+      const w=(im.width/im.height)*rh;
       ctx.save();
       ctx.beginPath();
-      if(ctx.roundRect) ctx.roundRect(x,y,cw,ch,14); else ctx.rect(x,y,cw,ch);
-      ctx.fillStyle='#f1f5f9'; ctx.fill();
+      if(ctx.roundRect) ctx.roundRect(x,y,w,rh,10); else ctx.rect(x,y,w,rh);
       ctx.clip();
-      ctx.drawImage(im, x+(cw-dw)/2, y+(ch-dh)/2, dw, dh);
+      ctx.drawImage(im,x,y,w,rh);
       ctx.restore();
-    }catch(e){
-      ctx.fillStyle='#e2e8f0'; ctx.fillRect(x,y,cw,ch);
+      // מסגרת דקה ולבנה-למחצה כדי להפריד בין תמונות
+      ctx.save();
+      ctx.strokeStyle='rgba(255,255,255,0.35)'; ctx.lineWidth=2;
+      ctx.beginPath();
+      if(ctx.roundRect) ctx.roundRect(x+1,y+1,w-2,rh-2,9); else ctx.rect(x+1,y+1,w-2,rh-2);
+      ctx.stroke();
+      ctx.restore();
+      x+=w+G;
     }
+    y+=rh+G;
   }
   return canvas;
 }
+
 let _clPreviewTimer=null;
 function renderCollagePreview(){
   clearTimeout(_clPreviewTimer);
@@ -921,38 +948,89 @@ function renderCollagePreview(){
     const box=document.getElementById('cl_preview');
     if(!box) return;
     if(items.length<2){ box.innerHTML='<span style="color:#94a3b8;font-size:.9rem">בחרו לפחות 2 תמונות</span>'; return; }
-    const layout=clLayoutFor(items.length, document.getElementById('cl_layout').value);
     const cv=document.createElement('canvas');
-    await drawCollage(cv, items, layout);
-    box.innerHTML='';
-    cv.style.cssText='width:100%;max-width:420px;border-radius:10px;display:block;box-shadow:0 4px 14px rgba(0,0,0,.15)';
-    box.appendChild(cv);
-  }, 120);
+    await drawCollage(cv, items, clLayoutFor(items.length, document.getElementById('cl_layout').value));
+    cv.style.width='100%'; cv.style.maxWidth='520px'; cv.style.borderRadius='10px'; cv.style.display='block';
+    box.innerHTML=''; box.appendChild(cv);
+  },160);
 }
+
+function clSelected(){
+  const urls=[];
+  document.querySelectorAll('.cl-pick:checked').forEach(c=>urls.push(c.value));
+  _clTmp.forEach(t=>urls.push(t.url));
+  return urls.slice(0,8).map(u=>({url:u}));
+}
+
+async function clAddFiles(input){
+  const files=Array.from(input.files||[]).slice(0,8);
+  _clTmp = _clTmp.filter(t=>t.temp);
+  for(const f of files){
+    if(!f.type.startsWith('image/')) continue;
+    const url=await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.readAsDataURL(f); });
+    _clTmp.push({url, temp:true, file:f, name:f.name});
+  }
+  renderCollagePreview();
+}
+
 async function saveCollage(){
   const items=clSelected();
   if(items.length<2) return toast('בחרו לפחות 2 תמונות');
-  const btn=document.getElementById('cl_save');
-  btn.disabled=true; btn.textContent='יוצר…';
+  const btn=document.getElementById('cl_save'); if(btn){ btn.disabled=true; btn.textContent='יוצר...'; }
   try{
-    const layout=clLayoutFor(items.length, document.getElementById('cl_layout').value);
     const cv=document.createElement('canvas');
-    await drawCollage(cv, items, layout);
-    const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.92));
-    if(!blob) throw new Error('יצירת התמונה נכשלה');
+    await drawCollage(cv, items, clLayoutFor(items.length, document.getElementById('cl_layout').value));
+    const blob=await new Promise(res=>cv.toBlob(res,'image/jpeg',0.9));
     const fd=new FormData();
     fd.append('file', blob, 'collage_'+Date.now()+'.jpg');
-    const up=await fetch(UPLOAD_URL,{method:'POST',body:fd});
-    const j=await up.json();
-    if(!j.success||!j.file_url) throw new Error(j.error||'העלאה נכשלה');
-    const title=(document.getElementById('cl_title').value||'').trim() || 'קולאז\' תמונות';
-    const r=await api('content','create',{library_id:currentLibId(),section:'photos',title:title,image_url:j.file_url,description:'collage',status:'active',sort_order:0},null,currentLibId());
-    if(!r.success) throw new Error(r.message||'שמירה נכשלה');
-    closeModal(); toast('הקולאז\' נוצר ונשמר ✓'); tabPhotos();
+    const r=await fetch(UPLOAD_URL,{method:'POST',body:fd});
+    const j=await r.json();
+    if(!j.success||!j.file_url) throw new Error(j.error||'upload failed');
+    const title=(document.getElementById('cl_title').value||'').trim()||'קולאז\'' ;
+    const res=await api('content','create',{library_id:currentLibId(),section:'photos',title:title,image_url:j.file_url,description:'קולאז\''},null,currentLibId());
+    if(!res.success) throw new Error(res.message||'save failed');
+    closeModal(); toast('הקולאז\' נשמר ✓'); tabPhotos();
   }catch(e){
-    toast('שגיאה: '+(e.message||''));
-    btn.disabled=false; btn.textContent='צור ושמור קולאז\'';
+    toast('שגיאה: '+e.message);
+    if(btn){ btn.disabled=false; btn.textContent='צור ושמור קולאז\''; }
   }
+}
+
+async function formCollage(){
+  const rows = await loadSection('photos');
+  const imgs = (rows||[]).filter(r => r.image_url && !/\.(mp4|webm|mov|avi|mkv)$/i.test(r.image_url));
+  _clTmp = [];
+  showModal(`
+    <h2>יצירת קולאז'</h2>
+    <p style="color:var(--ink-soft);font-size:.9rem;margin-bottom:14px">בחרו 2 עד 8 תמונות. המערכת מסדרת אותן אוטומטית לפי היחס של כל תמונה, בלי לחתוך ובלי שוליים מיותרים.</p>
+    <div class="fg"><label>כותרת לקולאז' (מופיעה מתחת לתמונה)</label><input id="cl_title" placeholder="קולאז' פעילויות השבוע"></div>
+    <div class="fg"><label>סידור</label>
+      <select id="cl_layout" onchange="renderCollagePreview()" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px">
+        <option value="auto">אוטומטי — הכי מאוזן</option>
+        <option value="1">שורה אחת</option>
+        <option value="2">שתי שורות</option>
+        <option value="3">שלוש שורות</option>
+      </select>
+    </div>
+    <div class="fg"><label>בחירה מהמאגר</label>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;max-height:240px;overflow:auto;padding:4px;background:#f8fafc;border-radius:8px">
+        ${imgs.length? imgs.map((r,i)=>`<label style="position:relative;cursor:pointer;display:block">
+          <input type="checkbox" class="cl-pick" value="${esc(r.image_url)}" onchange="renderCollagePreview()" style="position:absolute;top:6px;right:6px;z-index:2;width:20px;height:20px;cursor:pointer">
+          <img src="${esc(r.image_url)}" style="width:100%;height:76px;object-fit:cover;border-radius:8px;display:block">
+        </label>`).join('') : '<div style="color:#94a3b8;font-size:.85rem;padding:8px">אין תמונות במאגר</div>'}
+      </div>
+    </div>
+    <div class="fg"><label>או העלאת תמונות חדשות</label>
+      <input type="file" id="cl_files" accept="image/*" multiple onchange="clAddFiles(this)" style="width:100%;padding:8px;border:1px dashed #cbd5e1;border-radius:8px">
+    </div>
+    <div class="fg"><label>תצוגה מקדימה</label>
+      <div id="cl_preview" style="background:#f1f5f9;border-radius:10px;padding:10px;min-height:120px;display:flex;align-items:center;justify-content:center;color:#94a3b8">בחרו תמונות</div>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px">
+      <button onclick="closeModal()">ביטול</button>
+      <button id="cl_save" onclick="saveCollage()" style="background:#7c3aed;color:#fff">צור ושמור קולאז'</button>
+    </div>
+  `);
 }
 
 async function formPhoto(id){
