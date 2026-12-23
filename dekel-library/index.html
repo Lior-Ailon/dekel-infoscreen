@@ -682,7 +682,7 @@ async function tabPhotos(){
   const rows = await loadSection('photos');
   $('tabBody').innerHTML = `
     <div class="card">
-      <div class="card-h"><h3>תמונות וסרטונים</h3><button class="btn-add" onclick="formPhoto()">+ תמונה/סרטון חדש</button></div>
+      <div class="card-h"><h3>תמונות וסרטונים</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-add" onclick="formCollage()" style="background:#7c3aed">🖼 קולאז'</button><button class="btn-add" onclick="formPhoto()">+ תמונה/סרטון חדש</button></div></div>
       <p style="color:var(--ink-soft);font-size:.9rem;margin-bottom:14px">מופיע בקרוסלה המרכזית של מסך התצוגה</p>
       ${rows.length? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px">
         ${rows.map(r=>{
@@ -820,6 +820,139 @@ async function toggleShown(id, show){
 }
 
 /* ---------- טופס תמונה/סרטון ---------- */
+/* ==================== קולאז' תמונות ==================== */
+let _clTmp = [];
+async function formCollage(){
+  const rows = await loadSection('photos');
+  const imgs = (rows||[]).filter(r => r.image_url && !/\.(mp4|webm|mov|avi|mkv)$/i.test(r.image_url));
+  _clTmp = [];
+  showModal(`
+    <h2>יצירת קולאז'</h2>
+    <p style="color:var(--ink-soft);font-size:.9rem;margin-bottom:14px">בחרו 2 עד 6 תמונות, והן יהפכו לתמונה אחת שתוצג במסך.</p>
+    <div class="fg"><label>כותרת לקולאז' (מופיעה מתחת לתמונה)</label><input id="cl_title" placeholder="קולאז' פעילויות השבוע"></div>
+    <div class="fg"><label>פריסה</label>
+      <select id="cl_layout" onchange="renderCollagePreview()" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px">
+        <option value="auto">אוטומטי לפי מספר התמונות</option>
+        <option value="2">2 זו לצד זו</option>
+        <option value="3">3 זו לצד זו</option>
+        <option value="4">2 על 2</option>
+      </select>
+    </div>
+    <div class="fg"><label>בחירה מהמאגר</label>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;max-height:260px;overflow:auto;padding:4px;background:#f8fafc;border-radius:8px">
+        ${imgs.length? imgs.map((r,i)=>`<label style="position:relative;cursor:pointer;display:block">
+          <input type="checkbox" class="cl-pick" value="${esc(r.image_url)}" onchange="renderCollagePreview()" style="position:absolute;top:6px;right:6px;z-index:2;width:20px;height:20px;cursor:pointer">
+          <img src="${esc(r.image_url)}" style="width:100%;height:80px;object-fit:cover;border-radius:8px;display:block;border:2px solid #e2e8f0">
+        </label>`).join('') : '<div style="padding:20px;color:#94a3b8;font-size:.9rem">אין תמונות במאגר עדיין</div>'}
+      </div>
+    </div>
+    <div class="fg"><label>או העלאת תמונות חדשות</label>
+      <input type="file" id="cl_files" accept="image/*" multiple onchange="clFilesChanged(this)" style="width:100%;padding:8px;border:2px dashed var(--teal,#0d9488);border-radius:8px;font-size:14px;cursor:pointer;background:#f8fafc">
+    </div>
+    <div class="fg"><label>תצוגה מקדימה</label>
+      <div id="cl_preview" style="background:#f1f5f9;border-radius:10px;padding:10px;min-height:110px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:.9rem">בחרו תמונות</div>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px">
+      <button onclick="closeModal()" style="padding:10px 20px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">ביטול</button>
+      <button onclick="saveCollage()" id="cl_save" style="padding:10px 20px;border-radius:8px;border:0;background:var(--teal,#0d9488);color:#fff;font-weight:700;cursor:pointer">צור ושמור קולאז'</button>
+    </div>
+  `);
+  renderCollagePreview();
+}
+function clFilesChanged(inp){
+  _clTmp = Array.from(inp.files||[]).map(f=>({file:f, url:URL.createObjectURL(f)}));
+  renderCollagePreview();
+}
+function clSelected(){
+  const fromList = Array.from(document.querySelectorAll('.cl-pick:checked')).map(c=>({url:c.value}));
+  return fromList.concat(_clTmp).slice(0,6);
+}
+function clLayoutFor(n, forced){
+  if(forced && forced!=='auto'){ const f=parseInt(forced); return {cols:f===2?2:(f===3?3:2), rows:f===4?2:1}; }
+  if(n<=1) return {cols:1,rows:1};
+  if(n===2) return {cols:2,rows:1};
+  if(n===3) return {cols:3,rows:1};
+  if(n===4) return {cols:2,rows:2};
+  return {cols:3,rows:2};
+}
+function loadImg(src){
+  return new Promise((res,rej)=>{
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = ()=>res(im);
+    im.onerror = ()=>rej(new Error('load fail'));
+    im.src = src;
+  });
+}
+async function drawCollage(canvas, items, layout){
+  const W=1600, H=1000, G=12;
+  canvas.width=W; canvas.height=H;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,W,H);
+  const {cols,rows}=layout;
+  const cw=(W-G*(cols+1))/cols, ch=(H-G*(rows+1))/rows;
+  for(let i=0;i<items.length;i++){
+    const c=i%cols, r=Math.floor(i/cols);
+    if(r>=rows) break;
+    const x=G+c*(cw+G), y=G+r*(ch+G);
+    try{
+      const im=await loadImg(items[i].url);
+      const s=Math.max(cw/im.width, ch/im.height);
+      const dw=im.width*s, dh=im.height*s;
+      ctx.save();
+      ctx.beginPath();
+      if(ctx.roundRect) ctx.roundRect(x,y,cw,ch,14); else ctx.rect(x,y,cw,ch);
+      ctx.clip();
+      ctx.drawImage(im, x+(cw-dw)/2, y+(ch-dh)/2, dw, dh);
+      ctx.restore();
+    }catch(e){
+      ctx.fillStyle='#e2e8f0'; ctx.fillRect(x,y,cw,ch);
+    }
+  }
+  return canvas;
+}
+let _clPreviewTimer=null;
+function renderCollagePreview(){
+  clearTimeout(_clPreviewTimer);
+  _clPreviewTimer=setTimeout(async ()=>{
+    const items=clSelected();
+    const box=document.getElementById('cl_preview');
+    if(!box) return;
+    if(items.length<2){ box.innerHTML='<span style="color:#94a3b8;font-size:.9rem">בחרו לפחות 2 תמונות</span>'; return; }
+    const layout=clLayoutFor(items.length, document.getElementById('cl_layout').value);
+    const cv=document.createElement('canvas');
+    await drawCollage(cv, items, layout);
+    box.innerHTML='';
+    cv.style.cssText='width:100%;max-width:420px;border-radius:10px;display:block;box-shadow:0 4px 14px rgba(0,0,0,.15)';
+    box.appendChild(cv);
+  }, 120);
+}
+async function saveCollage(){
+  const items=clSelected();
+  if(items.length<2) return toast('בחרו לפחות 2 תמונות');
+  const btn=document.getElementById('cl_save');
+  btn.disabled=true; btn.textContent='יוצר…';
+  try{
+    const layout=clLayoutFor(items.length, document.getElementById('cl_layout').value);
+    const cv=document.createElement('canvas');
+    await drawCollage(cv, items, layout);
+    const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.92));
+    if(!blob) throw new Error('יצירת התמונה נכשלה');
+    const fd=new FormData();
+    fd.append('file', blob, 'collage_'+Date.now()+'.jpg');
+    const up=await fetch(UPLOAD_URL,{method:'POST',body:fd});
+    const j=await up.json();
+    if(!j.success||!j.file_url) throw new Error(j.error||'העלאה נכשלה');
+    const title=(document.getElementById('cl_title').value||'').trim() || 'קולאז\' תמונות';
+    const r=await api('content','create',{library_id:currentLibId(),section:'photos',title:title,image_url:j.file_url,description:'collage',status:'active',sort_order:0},null,currentLibId());
+    if(!r.success) throw new Error(r.message||'שמירה נכשלה');
+    closeModal(); toast('הקולאז\' נוצר ונשמר ✓'); tabPhotos();
+  }catch(e){
+    toast('שגיאה: '+(e.message||''));
+    btn.disabled=false; btn.textContent='צור ושמור קולאז\'';
+  }
+}
+
 async function formPhoto(id){
   let r={};
   if(id){ const rows=await loadSection('photos'); r=rows.find(x=>x.id===id)||{}; }
